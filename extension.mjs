@@ -1,6 +1,7 @@
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
+import { hostname as osHostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -242,6 +243,7 @@ export async function startMobileQrServer({
   async function createQrInvite() {
     const invite = secureHost.createPairInvite({
       directUrl: publicOrigin,
+      hostName: osHostname().replace(/\.local$/i, '') || 'hi-harness-host',
       ...(tlsMaterial?.certPin ? { certPin: tlsMaterial.certPin } : {}),
     });
     const encoded = toBase64Url(new TextEncoder().encode(JSON.stringify(invite)));

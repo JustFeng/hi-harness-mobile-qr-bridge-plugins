@@ -1060,16 +1060,17 @@ async function runPairing(invite, deviceName) {
   });
   const entry = {
     hostId: invite.hostId,
+    hostName: invite.hostName || undefined,
     hostSignPublic: invite.hostSignPublic,
     hostDhPublic: invite.hostDhPublic,
     directUrl: invite.directUrl || undefined,
     relayUrl: invite.relayUrl || undefined,
     relayAuthToken: invite.relayAuthToken || undefined,
     certPin: invite.certPin || undefined,
-    label: invite.directUrl
-      ? new URL(invite.directUrl).host
-      : invite.relayUrl
-        ? `Hub · ${new URL(invite.relayUrl).host}`
+    label: invite.hostName
+      ? invite.hostName
+      : invite.directUrl
+        ? new URL(invite.directUrl).host
         : `Host ${invite.hostId.slice(0, 8)}`,
   };
   saveHost(entry);
