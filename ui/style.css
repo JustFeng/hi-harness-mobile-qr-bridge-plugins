@@ -1,0 +1,22 @@
+.mqr-root { max-width: 720px; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.mqr-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.mqr-sub { margin: 4px 0 0; color: #64748b; font-size: 13px; }
+.mqr-badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.mqr-badge.on { background: #dcfce7; color: #166534; }
+.mqr-badge.off { background: #f1f5f9; color: #475569; }
+.mqr-actions { display: flex; gap: 8px; margin-bottom: 14px; }
+.mqr-btn { padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 13px; }
+.mqr-btn.primary { background: #0f172a; color: #fff; border-color: #0f172a; }
+.mqr-btn.danger { color: #b91c1c; border-color: #fecaca; }
+.mqr-card { padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 12px; font-size: 13px; }
+.mqr-qr-box { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.mqr-grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.mqr-label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; }
+.mqr-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+.mqr-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.mqr-chip { padding: 3px 8px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 12px; cursor: pointer; }
+.mqr-section { margin-top: 16px; }
+.mqr-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f1f5f9; }
+.mqr-empty { color: #64748b; font-size: 12px; }
+.mqr-err { padding: 10px; border-radius: 8px; background: #fef2f2; color: #b91c1c; margin-bottom: 12px; font-size: 13px; }
+.mqr-ok { padding: 10px; border-radius: 8px; background: #f0fdf4; color: #166534; margin-bottom: 12px; font-size: 13px; }

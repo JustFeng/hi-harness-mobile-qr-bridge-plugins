@@ -1,0 +1,80 @@
+{
+  "name": "@justfeng/hh-mobile-qr-bridge",
+  "version": "0.1.5",
+  "description": "Standalone QR pairing and Mobile Web UI plugin mounted on @justfeng/hh-secure-transport",
+  "license": "Apache-2.0",
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "exports": {
+    ".": "./extension.mjs"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "configuration.mjs",
+    "extension.mjs",
+    "routes.mjs",
+    "tls.mjs",
+    "x509.mjs",
+    "ui/index.js",
+    "ui/style.css",
+    "mobile/index.html",
+    "mobile/app.bundle.js"
+  ],
+  "scripts": {
+    "build": "node build-mobile.mjs",
+    "prepack": "node build-mobile.mjs",
+    "try": "node try-local.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@justfeng/hh-secure-transport": "^0.1.2",
+    "qrcode": "1.5.4",
+    "ws": "8.22.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "hhPlugin": {
+    "kind": "extension",
+    "entry": "extension.mjs",
+    "export": "mobileQrExtension",
+    "exclusive": true,
+    "ui": {
+      "contractVersion": 1,
+      "defaultLocale": "zh-CN",
+      "entries": {
+        "desktop": "index.js"
+      },
+      "contributions": [
+        {
+          "id": "configure",
+          "label": "移动端扫码连接",
+          "labels": {
+            "en": "Mobile QR Connect"
+          },
+          "kind": "page",
+          "target": "app.navigation",
+          "mode": "append",
+          "icon": "link"
+        }
+      ],
+      "files": [
+        {
+          "path": "index.js",
+          "sha256": "b69771efe791ce80e70236e758ad10ac4cfb4fd8ecb9020d8b51a1db7e87be76"
+        },
+        {
+          "path": "style.css",
+          "sha256": "2f5b4ccb3fd72534ae431f096b989aae7b22deadcd68e632f9fe7b7af12a0367"
+        }
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
