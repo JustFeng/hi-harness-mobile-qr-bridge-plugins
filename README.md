@@ -6,8 +6,8 @@ Requires **no modifications to hi harness `main`**.
 
 ## Dependencies
 
-- **Runtime Dependency**: [`@justfeng/hh-secure-transport`](https://www.npmjs.com/package/@justfeng/hh-secure-transport) (`^0.1.2`) — provides the underlying `Ed25519 + X25519 + AES-256-GCM` E2EE protocol, one-time pairing codes, device registry, and IP DoS blacklist.
-- **Bundled Mobile Client**: Ships a self-contained browser bundle (`mobile/app.bundle.js`) using `@hh/client-sdk` + `@justfeng/hh-secure-transport/browser` with automatic HTTPS polling fallback when mobile browsers block `wss://` on self-signed certificates.
+- **Runtime Dependency**: [`@justfeng/hh-secure-transport`](https://www.npmjs.com/package/@justfeng/hh-secure-transport) (`^0.1.3`) — provides the underlying `Ed25519 + X25519 + AES-256-GCM` E2EE protocol, one-time pairing codes (immediate invalidation on rotate), client-only `hostName`, device registry, and IP DoS blacklist.
+- **Bundled Mobile Client**: Ships a self-contained browser bundle (`mobile/app.bundle.js`) using `@hh/client-sdk` + `@justfeng/hh-secure-transport/browser` with Host online/offline status polling (`GET /health`), automatic recovery when the Host comes back online, and HTTPS polling fallback when mobile browsers block `wss://` on self-signed certificates.
 
 ## Installation & Updates (hi harness Desktop App)
 
