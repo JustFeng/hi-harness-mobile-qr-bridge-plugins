@@ -120,6 +120,15 @@ export async function startMobileQrServer({
 
   const handler = async (req, res) => {
     const reqUrl = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method === 'GET' && reqUrl.pathname === '/health') {
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify({ ok: true, hostId: secureHost.hostId, online: true }));
+      return;
+    }
+
     if (req.method === 'POST' && reqUrl.pathname === '/e2ee/rpc') {
       try {
         const envelope = await readJsonBody(req);
@@ -276,7 +285,7 @@ export const mobileQrExtension = {
       },
     },
     kind: 'extension',
-    version: '0.1.5',
+    version: '0.1.6',
     contractVersion: 1,
     implementation: 'implemented',
     capabilities: ['http:register', 'storage:read', 'storage:write'],

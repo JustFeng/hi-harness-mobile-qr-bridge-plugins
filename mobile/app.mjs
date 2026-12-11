@@ -30,12 +30,15 @@ const I18N = isZh
       jumpBottom: '回到底部',
       unpaired: '未配对',
       pairing: '正在配对…',
-      handshaking: '加密握手中…',
+      handshaking: '连接主机中…',
       pairFailed: '配对失败',
       rekeying: '轮换中…',
-      offline: '连接断开',
-      e2eeLive: '实时同步',
-      e2eeHttp: 'HTTPS 同步',
+      offline: '主机离线',
+      e2eeLive: '主机在线 · 实时',
+      e2eeHttp: '主机在线 · HTTPS',
+      hostOfflineMsg: '主机当前离线（如电脑休眠或断开 Hub），待主机上线后将自动重连。',
+      offlinePlaceholder: '主机离线，上线后自动恢复发送…',
+      revokedMsg: '当前设备已被主机撤销授权，请重新扫码配对。',
       loadingChat: '正在加载加密对话…',
       welcomeTitle: '你好，已建立端到端加密连接',
       welcomeSub: '所有消息均在你的设备与本机 Runtime 之间直接加密。',
@@ -82,12 +85,15 @@ const I18N = isZh
       jumpBottom: 'Jump to bottom',
       unpaired: 'Unpaired',
       pairing: 'Pairing…',
-      handshaking: 'Handshaking…',
+      handshaking: 'Connecting Host…',
       pairFailed: 'Pair failed',
       rekeying: 'Rekeying…',
-      offline: 'Offline',
-      e2eeLive: 'Live Sync',
-      e2eeHttp: 'HTTPS Sync',
+      offline: 'Host Offline',
+      e2eeLive: 'Host Online · Live',
+      e2eeHttp: 'Host Online · HTTPS',
+      hostOfflineMsg: 'Host is currently offline. Will reconnect automatically once it comes back online.',
+      offlinePlaceholder: 'Host offline — waiting for host to come online…',
+      revokedMsg: 'This device was revoked by the host. Please scan a new QR code to pair again.',
       loadingChat: 'Loading encrypted conversation…',
       welcomeTitle: 'End-to-End Encrypted Session Ready',
       welcomeSub: 'Messages are encrypted directly between your device and your Runtime.',
@@ -165,8 +171,13 @@ let transport = null;
 let chat = null;
 let watchHandle = null;
 let pollTimer = null;
+let statusPollTimer = null;
+let statusPollInFlight = false;
 let pollInFlight = false;
 let wsConnected = false;
+let hostOnline = false;
+let activeHostEntry = null;
+let reconnectingHost = false;
 let mainConvId = null;
 let currentConvId = null;
 let currentConvLabel = I18N.mainChat;
@@ -623,17 +634,146 @@ function renderSnapshot(snapshot, { forceScroll = false } = {}) {
   }
 }
 
+function setHostAvailability(online) {
+  hostOnline = Boolean(online);
+  sendBtn.disabled = !hostOnline;
+  msgInput.placeholder = hostOnline ? I18N.placeholder : I18N.offlinePlaceholder;
+  if (hostOnline) {
+    setStatus(wsConnected ? I18N.e2eeLive : I18N.e2eeHttp, 'ok');
+  } else {
+    setStatus(I18N.offline, 'err');
+  }
+}
+
+function isOfflineError(err) {
+  const code = String(err?.code ?? '').toLowerCase();
+  const msg = String(err?.message ?? '').toLowerCase();
+  const status = Number(err?.status ?? 0);
+  if (status === 403 || code === 'untrusted_device') return false;
+  return (
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    code === 'host_offline' ||
+    code === 'relay_timeout' ||
+    msg.includes('host_offline') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('timeout')
+  );
+}
+
+async function probeHostOnline(host) {
+  if (!host) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    if (host.directUrl) {
+      const base = host.directUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/health`, { cache: 'no-store', signal: controller.signal });
+      if (res.ok) return true;
+    }
+    if (host.relayUrl) {
+      const base = host.relayUrl.replace(/\/+$/, '');
+      const qs = new URLSearchParams({ hostId: host.hostId });
+      const res = await fetch(`${base}/v1/relay/host-status?${qs.toString()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        return Boolean(data?.online);
+      }
+      if (res.status === 404) {
+        // Fallback for older Hub Relay without /v1/relay/host-status
+        const hRes = await fetch(`${base}/health`, { cache: 'no-store', signal: controller.signal });
+        if (hRes.ok) {
+          const data = await hRes.json().catch(() => null);
+          return Number(data?.connectedHosts ?? 0) > 0;
+        }
+      }
+      return false;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function enterHostOfflineMode(host) {
+  activeHostEntry = host ?? activeHostEntry;
+  wsConnected = false;
+  try { watchHandle?.close(); } catch {}
+  watchHandle = null;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  pairView.style.display = 'none';
+  appView.style.display = 'flex';
+  refreshBtn.style.display = 'inline-flex';
+  setHostAvailability(false);
+  showError('');
+  if (!lastRenderDigest && !messagesEl.children.length) {
+    messagesEl.innerHTML = `<div class="empty-state">${escapeHtml(I18N.hostOfflineMsg)}</div>`;
+  }
+  startHostStatusPoll();
+}
+
+function startHostStatusPoll() {
+  if (statusPollTimer) clearInterval(statusPollTimer);
+  statusPollTimer = setInterval(async () => {
+    if (!activeHostEntry || statusPollInFlight || reconnectingHost) return;
+    if (document.visibilityState === 'hidden') return;
+    statusPollInFlight = true;
+    try {
+      const online = await probeHostOnline(activeHostEntry);
+      if (!online && hostOnline) {
+        enterHostOfflineMode(activeHostEntry);
+      } else if (online && !hostOnline) {
+        reconnectingHost = true;
+        try {
+          await connectHost(activeHostEntry);
+        } catch (err) {
+          if (!isOfflineError(err)) {
+            showError(err?.message ?? I18N.reconnectFailed);
+          }
+        } finally {
+          reconnectingHost = false;
+        }
+      }
+    } finally {
+      statusPollInFlight = false;
+    }
+  }, 4000);
+}
+
 async function fetchConversationOnce(convId, { forceScroll = false } = {}) {
-  if (!chat || !convId || pollInFlight) return;
+  if (!chat || !convId || pollInFlight || !hostOnline) return;
   pollInFlight = true;
   try {
     const snap = await chat.get(convId, 200);
     if (convId !== currentConvId) return;
     showError('');
-    if (!wsConnected) setStatus(I18N.e2eeHttp, 'ok');
+    if (!hostOnline) setHostAvailability(true);
+    else if (!wsConnected) setStatus(I18N.e2eeHttp, 'ok');
     renderSnapshot(snap, { forceScroll });
   } catch (err) {
-    if (convId === currentConvId) showError(err?.message ?? I18N.loadFailed);
+    if (convId !== currentConvId) return;
+    if (isOfflineError(err)) {
+      enterHostOfflineMode(activeHostEntry);
+    } else if (err?.status === 403 || err?.code === 'untrusted_device') {
+      disconnect();
+      pairView.style.display = 'flex';
+      appView.style.display = 'none';
+      setStatus(I18N.unpaired, 'err');
+      showError(I18N.revokedMsg);
+    } else {
+      showError(err?.message ?? I18N.loadFailed);
+    }
   } finally {
     pollInFlight = false;
   }
@@ -642,7 +782,7 @@ async function fetchConversationOnce(convId, { forceScroll = false } = {}) {
 function startHttpFallbackPoll() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(() => {
-    if (!chat || !currentConvId || currentView !== 'chat') return;
+    if (!chat || !currentConvId || currentView !== 'chat' || !hostOnline) return;
     if (document.visibilityState === 'hidden') return;
     if (!wsConnected) void fetchConversationOnce(currentConvId);
   }, 2500);
@@ -840,12 +980,18 @@ async function loadTasks() {
   }
 }
 
-function disconnect() {
+function disconnect({ keepHost = false } = {}) {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+  if (!keepHost && statusPollTimer) {
+    clearInterval(statusPollTimer);
+    statusPollTimer = null;
+  }
   wsConnected = false;
+  hostOnline = false;
+  if (!keepHost) activeHostEntry = null;
   lastRenderDigest = '';
   try { watchHandle?.close(); } catch {}
   try { chat?.close(); } catch {}
@@ -858,34 +1004,44 @@ function disconnect() {
 }
 
 async function connectHost(host) {
-  disconnect();
+  disconnect({ keepHost: true });
+  activeHostEntry = host;
   showError('');
   setStatus(I18N.handshaking, 'warn');
   const device = await getOrCreateDevice();
   const channel = createChannelForHost(host, device.id);
 
-  transport = await createSecureTransport({
-    hostId: host.hostId,
-    hostSignPublic: host.hostSignPublic,
-    deviceIdentity: device,
-    channel,
-    createSyncConnection,
-  });
+  try {
+    transport = await createSecureTransport({
+      hostId: host.hostId,
+      hostSignPublic: host.hostSignPublic,
+      deviceIdentity: device,
+      channel,
+      createSyncConnection,
+    });
 
-  chat = createChatClient(transport.chat);
-  pairView.style.display = 'none';
-  appView.style.display = 'flex';
-  refreshBtn.style.display = 'inline-flex';
-  routeChip.textContent = transport.channelKind === 'hub_relay' ? I18N.routeHub : I18N.routeDirect;
-  setStatus(I18N.e2eeHttp, 'ok');
+    chat = createChatClient(transport.chat);
+    pairView.style.display = 'none';
+    appView.style.display = 'flex';
+    refreshBtn.style.display = 'inline-flex';
+    routeChip.textContent = transport.channelKind === 'hub_relay' ? I18N.routeHub : I18N.routeDirect;
+    setHostAvailability(true);
+    startHostStatusPoll();
 
-  const main = await chat.mainConversation();
-  mainConvId = main.conversationId;
-  const title = main.title || I18N.mainChat;
-  navMain.querySelector('.nav-item-text').textContent = title;
-  watchConversation(mainConvId, title);
-  void loadSidechats();
-  void loadTasks().catch(() => {});
+    const main = await chat.mainConversation();
+    mainConvId = main.conversationId;
+    const title = main.title || I18N.mainChat;
+    navMain.querySelector('.nav-item-text').textContent = title;
+    watchConversation(mainConvId, title);
+    void loadSidechats();
+    void loadTasks().catch(() => {});
+  } catch (err) {
+    if (isOfflineError(err)) {
+      enterHostOfflineMode(host);
+      return;
+    }
+    throw err;
+  }
 }
 
 async function runPairing(invite, deviceName) {
@@ -928,7 +1084,7 @@ msgInput.addEventListener('input', resizeTextarea);
 
 async function sendMessage() {
   const text = msgInput.value.trim();
-  if (!text || !chat || !currentConvId) return;
+  if (!text || !hostOnline || !chat || !currentConvId) return;
   msgInput.value = '';
   resizeTextarea();
   sendBtn.disabled = true;
@@ -939,12 +1095,16 @@ async function sendMessage() {
       setTimeout(() => void fetchConversationOnce(currentConvId, { forceScroll: true }), 900);
     }
   } catch (err) {
-    showError(err?.message ?? I18N.sendFailed);
     msgInput.value = text;
     resizeTextarea();
+    if (isOfflineError(err)) {
+      enterHostOfflineMode(activeHostEntry);
+    } else {
+      showError(err?.message ?? I18N.sendFailed);
+    }
   } finally {
-    sendBtn.disabled = false;
-    msgInput.focus();
+    sendBtn.disabled = !hostOnline;
+    if (hostOnline) msgInput.focus();
   }
 }
 
@@ -1000,6 +1160,10 @@ navGoals.addEventListener('click', () => showView('goals'));
 navTasks.addEventListener('click', () => showView('tasks'));
 
 refreshBtn.addEventListener('click', () => {
+  if (!hostOnline && activeHostEntry) {
+    void connectHost(activeHostEntry).catch(() => {});
+    return;
+  }
   if (currentView === 'goals') void loadGoals();
   else if (currentView === 'tasks') void loadTasks();
   else if (currentConvId) {
@@ -1027,7 +1191,15 @@ stopBtn.addEventListener('click', async () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && chat && currentConvId && currentView === 'chat') {
+  if (document.visibilityState !== 'visible') return;
+  if (!hostOnline && activeHostEntry && !reconnectingHost) {
+    void probeHostOnline(activeHostEntry).then((online) => {
+      if (online && !hostOnline && !reconnectingHost) {
+        reconnectingHost = true;
+        void connectHost(activeHostEntry).finally(() => (reconnectingHost = false));
+      }
+    });
+  } else if (chat && currentConvId && currentView === 'chat') {
     void fetchConversationOnce(currentConvId);
   }
 });
